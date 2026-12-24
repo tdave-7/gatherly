@@ -1,0 +1,117 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum GroupRole {
+  OWNER
+  ORGANIZER
+  MEMBER
+}
+
+enum PlanType {
+  TRIP
+  EVENT
+}
+
+enum Currency {
+  RWF
+  USD
+  EUR
+}
+
+model User {
+  id          String            @id @default(uuid())
+  email       String            @unique
+  fullName    String
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  ownedGroups Group[]           @relation("GroupOwner")
+  memberships GroupMembership[]
+  invitations Invitation[]      @relation("InvitedBy")
+}
+
+model Group {
+  id          String            @id @default(uuid())
+  name        String
+  description String?
+  ownerId     String
+  owner       User              @relation("GroupOwner", fields: [ownerId], references: [id])
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  memberships GroupMembership[]
+  invitations Invitation[]
+  plans       Plan[]
+}
+
+model GroupMembership {
+  id       String    @id @default(uuid())
+  userId   String
+  groupId  String
+  role     GroupRole @default(MEMBER)
+  joinedAt DateTime  @default(now())
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group    Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, groupId])
+}
+
+model Invitation {
+  id          String    @id @default(uuid())
+  groupId     String
+  token       String    @unique
+  invitedById String
+  expiresAt   DateTime
+  maxUses     Int       @default(1)
+  usedCount   Int       @default(0)
+  createdAt   DateTime  @default(now())
+
+  group       Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  invitedBy   User      @relation("InvitedBy", fields: [invitedById], references: [id])
+}
+
+model Plan {
+  id              String       @id @default(uuid())
+  groupId         String
+  title           String
+  type            PlanType
+  currency        Currency     @default(RWF)
+  estimatedBudget Decimal?     @db.Decimal(12, 2)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  group           Group        @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  tripDetail      TripDetail?
+  eventDetail     EventDetail?
+}
+
+model TripDetail {
+  id                      String    @id @default(uuid())
+  planId                  String    @unique
+  destination             String
+  startDate               DateTime?
+  endDate                 DateTime?
+  transportPreference     String?
+  accommodationPreference String?
+
+  plan                    Plan      @relation(fields: [planId], references: [id], onDelete: Cascade)
+}
+
+model EventDetail {
+  id                 String    @id @default(uuid())
+  planId             String    @unique
+  eventType          String
+  venue              String?
+  eventDate          DateTime?
+  expectedGuestCount Int?
+
+  plan               Plan      @relation(fields: [planId], references: [id], onDelete: Cascade)
+}
