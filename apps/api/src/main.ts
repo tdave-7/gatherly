@@ -5,6 +5,11 @@ import { AppModule } from './app.module';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  const configuredOrigins = (process.env.CORS_ORIGINS ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
   app.getHttpAdapter().getInstance().disable('x-powered-by');
   app.use(helmet());
   app.useGlobalPipes(
@@ -15,7 +20,11 @@ async function bootstrap() {
     }),
   );
   app.enableCors({
-    origin: ['http://localhost:3000', 'http://localhost:3001'],
+    origin: [
+      'http://localhost:3000',
+      'http://localhost:3001',
+      ...configuredOrigins,
+    ],
     credentials: true,
     allowedHeaders: ['Content-Type', 'Authorization'],
   });
