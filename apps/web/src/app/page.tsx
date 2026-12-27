@@ -145,6 +145,7 @@ export default function HomePage() {
     setCreating(true);
     setGroupsError('');
     try {
+      await apiFetch('/auth/me');
       await apiFetch<Group>('/groups', {
         method: 'POST',
         body: JSON.stringify({
