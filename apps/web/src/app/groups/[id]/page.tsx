@@ -1,14 +1,16 @@
 'use client';
 
-import { useEffect, useState, FormEvent, Suspense } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { GroupPlans } from '@/components/GroupPlans';
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { apiFetch } from '@/lib/api';
 
 interface Member {
   id: string;
   userId: string;
-  role: 'OWNER' | 'MEMBER';
+  role: 'OWNER' | 'ORGANIZER' | 'MEMBER';
   user: {
     id: string;
     email: string;
@@ -24,171 +26,94 @@ interface GroupDetail {
   memberships: Member[];
 }
 
-interface Plan {
-  id: string;
-  title: string;
-  type: 'TRIP' | 'EVENT';
-  currency: string;
-  estimatedBudget?: number | null;
-  tripDetail?: {
-    destination: string;
-    startDate: string;
-    endDate: string;
-    transportPreference?: string | null;
-  } | null;
-  eventDetail?: {
-    eventType: string;
-    venue: string;
-    eventDate: string;
-    expectedGuestCount?: number | null;
-  } | null;
-}
-
 function GroupDetailContent() {
   const { id } = useParams<{ id: string }>();
-  const router = useRouter();
-
   const [group, setGroup] = useState<GroupDetail | null>(null);
-  const [plans, setPlans] = useState<Plan[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
-  // Add member form
   const [memberEmail, setMemberEmail] = useState('');
-  const [memberMsg, setMemberMsg] = useState('');
+  const [memberMessage, setMemberMessage] = useState('');
+  const [addingMember, setAddingMember] = useState(false);
+  const [removingMemberId, setRemovingMemberId] = useState<string | null>(null);
 
-  // Create plan form
-  const [planType, setPlanType] = useState<'TRIP' | 'EVENT'>('TRIP');
-  const [title, setTitle] = useState('');
-  const [budget, setBudget] = useState('');
-  const [destination, setDestination] = useState('');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
-  const [transportPreference, setTransportPreference] = useState('');
-  const [eventType, setEventType] = useState('');
-  const [venue, setVenue] = useState('');
-  const [eventDate, setEventDate] = useState('');
-  const [expectedGuestCount, setExpectedGuestCount] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-
-  async function loadAll() {
-    setError('');
-    try {
-      const [g, p] = await Promise.all([
-        apiFetch<GroupDetail>(`/groups/${id}`),
-        apiFetch<Plan[]>(`/groups/${id}/plans`),
-      ]);
-      setGroup(g);
-      setPlans(p);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load group');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    if (id) loadAll();
+  const loadGroup = useCallback(() => {
+    return apiFetch<GroupDetail>(`/groups/${id}`)
+      .then((data) => {
+        setGroup(data);
+        setError('');
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : 'Could not load this group');
+      })
+      .finally(() => {
+        setLoading(false);
+      });
   }, [id]);
 
-  async function handleAddMember(e: FormEvent) {
-    e.preventDefault();
-    setMemberMsg('');
+  useEffect(() => {
+    if (id) void loadGroup();
+  }, [id, loadGroup]);
+
+  async function handleAddMember(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setAddingMember(true);
+    setMemberMessage('');
     try {
       await apiFetch(`/groups/${id}/members`, {
         method: 'POST',
         body: JSON.stringify({ email: memberEmail.trim() }),
       });
       setMemberEmail('');
-      setMemberMsg('Member added.');
-      await loadAll();
+      setMemberMessage('They’re in! The group has been updated.');
+      await loadGroup();
     } catch (err) {
-      setMemberMsg(err instanceof Error ? err.message : 'Could not add member');
+      setMemberMessage(
+        err instanceof Error ? err.message : 'Could not add this member',
+      );
+    } finally {
+      setAddingMember(false);
     }
   }
 
   async function handleRemoveMember(userId: string) {
+    setRemovingMemberId(userId);
     setError('');
     try {
       await apiFetch(`/groups/${id}/members/${userId}`, { method: 'DELETE' });
-      await loadAll();
+      await loadGroup();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not remove member');
-    }
-  }
-
-  async function handleCreatePlan(e: FormEvent) {
-    e.preventDefault();
-    setSubmitting(true);
-    setError('');
-    try {
-      const payload =
-        planType === 'TRIP'
-          ? {
-              title: title.trim(),
-              type: 'TRIP',
-              currency: 'RWF',
-              estimatedBudget: budget ? Number(budget) : undefined,
-              tripDetail: {
-                destination: destination.trim(),
-                startDate: new Date(startDate).toISOString(),
-                endDate: new Date(endDate).toISOString(),
-                transportPreference: transportPreference.trim() || undefined,
-              },
-            }
-          : {
-              title: title.trim(),
-              type: 'EVENT',
-              currency: 'RWF',
-              estimatedBudget: budget ? Number(budget) : undefined,
-              eventDetail: {
-                eventType: eventType.trim(),
-                venue: venue.trim(),
-                eventDate: new Date(eventDate).toISOString(),
-                expectedGuestCount: expectedGuestCount
-                  ? Number(expectedGuestCount)
-                  : undefined,
-              },
-            };
-
-      await apiFetch(`/groups/${id}/plans`, {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-
-      setTitle('');
-      setBudget('');
-      setDestination('');
-      setStartDate('');
-      setEndDate('');
-      setTransportPreference('');
-      setEventType('');
-      setVenue('');
-      setEventDate('');
-      setExpectedGuestCount('');
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create plan');
+      setError(err instanceof Error ? err.message : 'Could not remove this member');
     } finally {
-      setSubmitting(false);
+      setRemovingMemberId(null);
     }
   }
 
   if (loading) {
     return (
-      <main className="min-h-screen flex items-center justify-center bg-zinc-50 text-zinc-600">
-        Loading group...
+      <main className="grid min-h-screen place-items-center bg-[#f5f5ef]">
+        <p className="text-sm font-medium text-[#526b56]">Opening your group…</p>
       </main>
     );
   }
 
   if (!group) {
     return (
-      <main className="min-h-screen bg-zinc-50 p-6">
-        <div className="mx-auto max-w-3xl space-y-4">
-          <p className="text-red-600">{error || 'Group not found.'}</p>
-          <Link href="/" className="text-sm underline text-zinc-700">
-            ← Back to groups
+      <main className="grid min-h-screen place-items-center bg-[#f5f5ef] p-6">
+        <div className="max-w-md rounded-3xl border border-[#e7e8df] bg-white p-8 text-center shadow-sm">
+          <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-[#fff0e9] text-lg text-[#a45843]">
+            !
+          </span>
+          <h1 className="mt-4 text-xl font-semibold text-[#293d31]">
+            We couldn’t open this group
+          </h1>
+          <p role="alert" className="mt-2 text-sm leading-6 text-[#7b857b]">
+            {error || 'The group may have been removed or you may not have access.'}
+          </p>
+          <Link
+            href="/"
+            className="mt-6 inline-flex rounded-xl bg-[#294638] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#203a2d]"
+          >
+            Back to your groups
           </Link>
         </div>
       </main>
@@ -196,257 +121,178 @@ function GroupDetailContent() {
   }
 
   return (
-    <main className="min-h-screen bg-zinc-50 p-6">
-      <div className="mx-auto max-w-3xl space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <Link href="/" className="text-xs text-zinc-500 hover:underline">
-              ← Back to groups
-            </Link>
-            <h1 className="text-2xl font-bold text-zinc-900 mt-1">{group.name}</h1>
+    <main className="min-h-screen bg-[#f5f5ef]">
+      <header className="border-b border-[#e8e9df] bg-white/80">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4 sm:px-8">
+          <Link href="/" className="inline-flex items-center gap-3">
+            <span className="grid size-9 place-items-center rounded-xl bg-[#294638] text-base font-bold text-white">
+              g
+            </span>
+            <span className="text-lg font-semibold tracking-tight text-[#243c32]">
+              gatherly
+            </span>
+          </Link>
+          <Link
+            href="/"
+            className="rounded-xl border border-[#e1e5dc] bg-white px-3.5 py-2 text-sm font-medium text-[#526356] transition hover:bg-[#f8faf6]"
+          >
+            ← All groups
+          </Link>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-5xl px-5 py-8 sm:px-8 sm:py-12">
+        <section className="flex flex-col justify-between gap-6 rounded-[2rem] bg-[#294638] px-7 py-8 text-white sm:flex-row sm:items-end sm:px-10 sm:py-10">
+          <div className="max-w-2xl">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#dfb98f]">
+              Your gathering place
+            </p>
+            <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
+              {group.name}
+            </h1>
             {group.description && (
-              <p className="text-sm text-zinc-500">{group.description}</p>
+              <p className="mt-2 text-sm leading-6 text-white/70">
+                {group.description}
+              </p>
             )}
           </div>
-          <button
-            onClick={() => router.push('/')}
-            className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-50"
-          >
-            Home
-          </button>
-        </div>
+          <div className="flex items-center gap-3 self-start rounded-2xl bg-white/10 px-4 py-3 sm:self-auto">
+            <span className="grid size-10 place-items-center rounded-xl bg-[#e0a76b] font-semibold text-[#243c32]">
+              {group.memberships.length}
+            </span>
+            <span>
+              <span className="block text-sm font-semibold">
+                {group.memberships.length === 1 ? 'member' : 'members'}
+              </span>
+              <span className="block text-xs text-white/60">in your group</span>
+            </span>
+          </div>
+        </section>
 
         {error && (
-          <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+          <p
+            role="alert"
+            className="mt-6 rounded-xl border border-[#f0d1c8] bg-[#fff5f1] px-4 py-3 text-sm text-[#9c4c3c]"
+          >
             {error}
-          </div>
+          </p>
         )}
 
-        {/* Members */}
-        <section className="rounded-2xl bg-white p-5 border border-zinc-200 shadow-sm space-y-4">
-          <h2 className="text-sm font-semibold text-zinc-900">
-            Members ({group.memberships.length})
-          </h2>
-          <ul className="divide-y divide-zinc-100">
-            {group.memberships.map((m) => (
-              <li key={m.id} className="py-2 flex items-center justify-between text-sm">
-                <div>
-                  <span className="font-medium text-zinc-900">
-                    {m.user.fullName || m.user.email}
-                  </span>
-                  <span className="ml-2 text-xs text-zinc-500">{m.user.email}</span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-700">
-                    {m.role}
-                  </span>
-                  {m.role === 'MEMBER' && (
-                    <button
-                      onClick={() => handleRemoveMember(m.userId)}
-                      className="text-xs text-red-600 hover:underline"
-                    >
-                      Remove
-                    </button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
+        <div className="mt-8 grid gap-8 lg:grid-cols-[1.2fr_0.8fr]">
+          <GroupPlans groupId={id} />
 
-          <form onSubmit={handleAddMember} className="flex gap-2 pt-2">
-            <input
-              type="email"
-              required
-              value={memberEmail}
-              onChange={(e) => setMemberEmail(e.target.value)}
-              placeholder="Add member by email"
-              className="flex-1 rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-900"
-            />
-            <button
-              type="submit"
-              className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"
-            >
-              Add
-            </button>
-          </form>
-          {memberMsg && <p className="text-xs text-zinc-600">{memberMsg}</p>}
-        </section>
-
-        {/* Create Plan */}
-        <section className="rounded-2xl bg-white p-5 border border-zinc-200 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-zinc-900">Create a Plan</h2>
-            <div className="flex gap-1 rounded-lg bg-zinc-100 p-1">
-              {(['TRIP', 'EVENT'] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setPlanType(t)}
-                  className={`px-3 py-1 text-xs font-medium rounded-md transition ${
-                    planType === t
-                      ? 'bg-white text-zinc-900 shadow-sm'
-                      : 'text-zinc-500'
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <form onSubmit={handleCreatePlan} className="grid gap-3 sm:grid-cols-2">
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={planType === 'TRIP' ? 'Title (e.g. Lake Kivu Trip)' : 'Title (e.g. Rooftop Dinner)'}
-              className="rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-900"
-            />
-            <input
-              type="number"
-              value={budget}
-              onChange={(e) => setBudget(e.target.value)}
-              placeholder="Budget (RWF, optional)"
-              className="rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-900"
-            />
-
-            {planType === 'TRIP' ? (
-              <>
-                <input
-                  type="text"
-                  required
-                  value={destination}
-                  onChange={(e) => setDestination(e.target.value)}
-                  placeholder="Destination"
-                  className="rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-900"
-                />
-                <input
-                  type="text"
-                  value={transportPreference}
-                  onChange={(e) => setTransportPreference(e.target.value)}
-                  placeholder="Transport (e.g. Car)"
-                  className="rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-900"
-                />
-                <input
-                  type="date"
-                  required
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-900"
-                />
-                <input
-                  type="date"
-                  required
-                  value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  className="rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-900"
-                />
-              </>
-            ) : (
-              <>
-                <input
-                  type="text"
-                  required
-                  value={eventType}
-                  onChange={(e) => setEventType(e.target.value)}
-                  placeholder="Event type (e.g. Dinner)"
-                  className="rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-900"
-                />
-                <input
-                  type="text"
-                  required
-                  value={venue}
-                  onChange={(e) => setVenue(e.target.value)}
-                  placeholder="Venue"
-                  className="rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-900"
-                />
-                <input
-                  type="date"
-                  required
-                  value={eventDate}
-                  onChange={(e) => setEventDate(e.target.value)}
-                  className="rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-900"
-                />
-                <input
-                  type="number"
-                  value={expectedGuestCount}
-                  onChange={(e) => setExpectedGuestCount(e.target.value)}
-                  placeholder="Expected guests"
-                  className="rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-900"
-                />
-              </>
-            )}
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="sm:col-span-2 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
-            >
-              {submitting ? 'Creating...' : `Create ${planType}`}
-            </button>
-          </form>
-        </section>
-
-        {/* Plans list */}
-        <section className="space-y-3">
-          <h2 className="text-sm font-semibold text-zinc-900">
-            Plans ({plans.length})
-          </h2>
-          {plans.length === 0 ? (
-            <p className="text-sm text-zinc-500">No plans yet.</p>
-          ) : (
-            plans.map((plan) => (
-              <div
-                key={plan.id}
-                className="rounded-2xl bg-white p-5 border border-zinc-200 shadow-sm space-y-1"
-              >
-                <div className="flex items-center justify-between">
-                  <h3 className="font-semibold text-zinc-900">{plan.title}</h3>
-                  <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-700">
-                    {plan.type}
-                  </span>
-                </div>
-                {plan.type === 'TRIP' && plan.tripDetail && (
-                  <p className="text-sm text-zinc-500">
-                    {plan.tripDetail.destination} •{' '}
-                    {new Date(plan.tripDetail.startDate).toLocaleDateString()} –{' '}
-                    {new Date(plan.tripDetail.endDate).toLocaleDateString()}
-                    {plan.tripDetail.transportPreference
-                      ? ` • ${plan.tripDetail.transportPreference}`
-                      : ''}
-                  </p>
-                )}
-                {plan.type === 'EVENT' && plan.eventDetail && (
-                  <p className="text-sm text-zinc-500">
-                    {plan.eventDetail.eventType} at {plan.eventDetail.venue} •{' '}
-                    {new Date(plan.eventDetail.eventDate).toLocaleDateString()}
-                    {plan.eventDetail.expectedGuestCount
-                      ? ` • ${plan.eventDetail.expectedGuestCount} guests`
-                      : ''}
-                  </p>
-                )}
-                {plan.estimatedBudget != null && (
-                  <p className="text-xs text-zinc-400">
-                    Budget: {plan.estimatedBudget.toLocaleString()} {plan.currency}
-                  </p>
-                )}
+          <section className="h-fit rounded-3xl border border-[#e7e8df] bg-white p-6 shadow-sm shadow-[#29392d]/5 sm:p-7">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#7d907e]">
+                  The people
+                </p>
+                <h2 className="mt-2 text-xl font-semibold text-[#263b30]">
+                  Members
+                </h2>
               </div>
-            ))
-          )}
-        </section>
+              <span className="rounded-full bg-[#e7ede4] px-3 py-1 text-xs font-semibold text-[#526b56]">
+                {group.memberships.length}
+              </span>
+            </div>
+
+            <ul className="mt-5 divide-y divide-[#eef0e9]">
+              {group.memberships.map((member, index) => (
+                <li
+                  key={member.id}
+                  className="flex items-center justify-between gap-3 py-3"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span
+                      className={`grid size-10 shrink-0 place-items-center rounded-full text-sm font-semibold ${
+                        index % 2 === 0
+                          ? 'bg-[#e8eee5] text-[#466153]'
+                          : 'bg-[#f4eadc] text-[#986b3e]'
+                      }`}
+                    >
+                      {(member.user.fullName || member.user.email)[0]?.toUpperCase()}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-[#34483a]">
+                        {member.user.fullName || member.user.email}
+                      </p>
+                      <p className="truncate text-xs text-[#8a948a]">
+                        {member.user.email}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="rounded-full bg-[#f4f5f0] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[#68766b]">
+                      {member.role.toLowerCase()}
+                    </span>
+                    {member.role === 'MEMBER' && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveMember(member.userId)}
+                        disabled={removingMemberId === member.userId}
+                        aria-label={`Remove ${member.user.fullName || member.user.email}`}
+                        className="rounded-lg px-2 py-1 text-xs font-medium text-[#a45843] transition hover:bg-[#fff0e9] disabled:opacity-50"
+                      >
+                        {removingMemberId === member.userId ? '…' : 'Remove'}
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            <form onSubmit={handleAddMember} className="mt-5 border-t border-[#eef0e9] pt-5">
+              <label
+                htmlFor="member-email"
+                className="mb-2 block text-sm font-medium text-[#455449]"
+              >
+                Invite someone by email
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="member-email"
+                  type="email"
+                  required
+                  value={memberEmail}
+                  onChange={(event) => setMemberEmail(event.target.value)}
+                  placeholder="friend@example.com"
+                  className="min-w-0 flex-1 rounded-xl border border-[#e1e5dc] bg-[#fcfcfa] px-3.5 py-2.5 text-sm text-[#263b30] outline-none transition placeholder:text-[#a3aaa1] focus:border-[#668a72] focus:ring-4 focus:ring-[#668a72]/10"
+                />
+                <button
+                  type="submit"
+                  disabled={addingMember || !memberEmail.trim()}
+                  className="rounded-xl bg-[#294638] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#203a2d] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {addingMember ? '…' : 'Add'}
+                </button>
+              </div>
+              {memberMessage && (
+                <p
+                  role="status"
+                  className="mt-3 text-xs leading-5 text-[#68766b]"
+                >
+                  {memberMessage}
+                </p>
+              )}
+              <p className="mt-3 text-xs leading-5 text-[#9aa198]">
+                They’ll need a Gatherly account before you can add them.
+              </p>
+            </form>
+          </section>
+        </div>
       </div>
     </main>
-
-    
   );
 }
+
 export default function GroupDetailPage() {
   return (
     <Suspense
       fallback={
-        <main className="min-h-screen flex items-center justify-center bg-zinc-50 text-zinc-600">
-          Loading group...
+        <main className="grid min-h-screen place-items-center bg-[#f5f5ef]">
+          <p className="text-sm font-medium text-[#526b56]">
+            Opening your group…
+          </p>
         </main>
       }
     >

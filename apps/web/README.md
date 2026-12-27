@@ -1,36 +1,44 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Gatherly web
 
-## Getting Started
+Gatherly helps groups plan trips and events together. The web app is built with
+Next.js and uses the NestJS API and Supabase authentication.
 
-First, run the development server:
+## Local development
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+Create `apps/web/.env.local` with the values in [`.env.example`](./.env.example).
+Run the API separately, then start the web app from the repository root:
+
+```sh
+npm install
+npm run dev --workspace web
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The web app expects these public environment variables:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Variable | Description |
+| --- | --- |
+| `NEXT_PUBLIC_API_URL` | Base URL of the running Gatherly API |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase publishable/anon key |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Only use the Supabase publishable/anon key here. Never put a service-role key
+or database password in a `NEXT_PUBLIC_` variable.
 
-## Learn More
+## Deploy the web app to Vercel
 
-To learn more about Next.js, take a look at the following resources:
+1. Import this repository into Vercel.
+2. Set the project **Root Directory** to `apps/web`; use the detected Next.js
+   framework and default build settings.
+3. Add the three variables above in Vercel **Project Settings → Environment
+   Variables**. `NEXT_PUBLIC_API_URL` must point to the deployed API over HTTPS.
+4. In Render, create a Blueprint from this repository; it will use the root
+   [`render.yaml`](../../render.yaml) to build and run the NestJS API. Set
+   `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, and `CORS_ORIGINS` when
+   prompted. `CORS_ORIGINS` is a comma-separated list of exact web origins,
+   such as `https://your-gatherly-app.vercel.app`.
+5. In Supabase Auth URL Configuration, set the deployed Vercel address as the
+   Site URL and add it to the allowed redirect URLs.
+6. Redeploy the web project after setting its environment variables.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The Vercel project serves the Next.js frontend. The NestJS API and PostgreSQL
+database must also be deployed for sign-in and group/plan features to work.
