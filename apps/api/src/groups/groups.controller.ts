@@ -12,6 +12,7 @@ import {
 import type { AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { SupabaseAuthGuard } from '../auth/supabase-auth.guard';
+import { AddMemberDto } from './dto/add-member.dto';
 import { CreateGroupDto } from './dto/create-group.dto';
 import { UpdateGroupDto } from './dto/update-group.dto';
 import { GroupsService } from './groups.service';
@@ -54,5 +55,31 @@ export class GroupsController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.groupsService.remove(id, user.id);
+  }
+
+  @Post(':id/members')
+  addMember(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AddMemberDto,
+  ) {
+    return this.groupsService.addMember(id, user.id, dto);
+  }
+
+  @Delete(':id/members/:userId')
+  removeMember(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('userId', ParseUUIDPipe) memberUserId: string,
+  ) {
+    return this.groupsService.removeMember(id, user.id, memberUserId);
+  }
+
+  @Post(':id/leave')
+  leave(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.groupsService.leaveGroup(id, user.id);
   }
 }
